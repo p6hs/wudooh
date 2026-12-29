@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>وضوح</title>
+<meta name="claude:search" content="أداة لتحسين جودة الصور داخل المتصفح: تكبير، تقليل تشويش، زيادة حدة، ووضوح الألوان مع مقارنة قبل وبعد. Photo enhancer and image upscaler with a before and after slider.">
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;700;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#edf1f3;--card:#fff;--ink:#14232c;--mut:#5b6d77;--line:#d3dde2;--acc:#0b7a83;--on:#fff;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e191f;--card:#17262e;--ink:#e7eff2;--mut:#98abb5;--line:#2a3d47;--acc:#42c6cd;--on:#062326;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0e191f;--card:#17262e;--ink:#e7eff2;--mut:#98abb5;--line:#2a3d47;--acc:#42c6cd;--on:#062326;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:Tajawal,system-ui,sans-serif;line-height:1.6}
+main{max-width:640px;margin:auto;padding:16px}
+h1{margin:0;font-size:2rem;font-weight:800}
+p{margin:0 0 14px;color:var(--mut)}
+[hidden]{display:none!important}
+.btn{display:block;width:100%;border:0;border-radius:10px;padding:13px;font:700 1.05rem Tajawal,system-ui,sans-serif;background:var(--acc);color:var(--on);text-align:center;cursor:pointer;margin-top:10px}
+.alt{background:none;color:var(--acc);border:1px solid var(--acc)}
+.btn:focus-within,button:focus-visible{outline:3px solid var(--ink)}
+.file{position:absolute;opacity:0;width:1px;height:1px}
+#cmp{position:relative;direction:ltr;margin:12px auto;overflow:hidden;background:var(--card);touch-action:pan-y}
+#cmp canvas{display:block;width:100%;height:auto}
+#cmp.z canvas{transform:scale(3)}
+#top{position:absolute;inset:0;overflow:hidden}
+#bar{position:absolute;top:0;bottom:0;width:3px;margin-left:-1px;background:#fff;box-shadow:0 0 6px #000}
+.tag{position:absolute;top:8px;background:#000a;color:#fff;padding:0 10px;border-radius:6px;font-size:.85rem}
+#pos{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:ew-resize}
+#cmp:focus-within{outline:3px solid var(--acc)}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+label.row{display:grid;grid-template-columns:110px 1fr;align-items:center;gap:10px;margin:8px 0}
+input[type=range],input[type=checkbox]{accent-color:var(--acc)}
+select{font:inherit;padding:6px;border-radius:8px;background:var(--card);color:var(--ink);border:1px solid var(--line)}
+#st{min-height:1.6em;margin:6px 0;text-align:center}
+#save{max-width:100%;margin-top:10px}
+</style>
+</head>
+<body>
+<main>
+<h1>وضوح</h1>
+<p>حسّن صورك بدون حد للمحاولات. صورتك تتعالج في جهازك وما تترفعش لأي مكان.</p>
+<label class="btn">اختر صورة<input class="file" type="file" id="file" accept="image/*"></label>
+<div id="st" role="status"></div>
+<div id="work" hidden>
+  <div id="cmp">
+    <canvas id="before"></canvas>
+    <div id="top"><canvas id="after"></canvas></div>
+    <div id="bar"></div>
+    <span class="tag" style="left:8px">قبل</span><span class="tag" style="right:8px">بعد</span>
+    <input type="range" id="pos" min="0" max="100" value="50" aria-label="مقارنة قبل وبعد">
+  </div>
+  <label><input type="checkbox" id="zoom"> تكبير المعاينة ×3</label>
+  <div class="panel">
+    <label class="row">تكبير الدقة<select id="scale"><option value="1">نفس الحجم</option><option value="2" selected>×2</option><option value="4">×4</option></select></label>
+    <label><input type="checkbox" id="ai" checked> ذكاء اصطناعي يولّد التفاصيل (Real-ESRGAN)</label>
+    <label class="row">تقليل التشويش<input type="range" id="noise" value="25"></label>
+    <label class="row">حدة التفاصيل<input type="range" id="sharp" value="50"></label>
+    <label class="row">الوضوح<input type="range" id="clar" value="30"></label>
+    <label class="row">حيوية الألوان<input type="range" id="color" value="25"></label>
+    <label><input type="checkbox" id="light" checked> ضبط الإضاءة تلقائياً</label>
+    <button class="btn alt" id="reset">رجّع الإعدادات التلقائية</button>
+  </div>
+  <button class="btn" id="dlb">حفظ الصورة</button>
+  <img id="save" hidden alt="الصورة المحسّنة">
+</div>
+</main>
+<script>
+const $=id=>document.getElementById(id),MAX=12e6;
+const before=$('before'),after=$('after'),st=$('st');
+const tick=()=>new Promise(r=>setTimeout(r,40));
+let busy=false,again=false,ready=false,dl=null,fname='photo';
+if(window.claude&&claude.use)claude.use('downloads').then(d=>dl=d).catch(()=>{});
+
+function slide(){const v=+$('pos').value;$('top').style.clipPath=`inset(0 0 0 ${v}%)`;$('bar').style.left=v+'%'}
+$('pos').oninput=slide;slide();
+$('zoom').onchange=e=>$('cmp').classList.toggle('z',e.target.checked);
+
+$('file').onchange=async e=>{
+  const f=e.target.files[0];if(!f)return;
+  const url=URL.createObjectURL(f),im=new Image();
+  try{
+    await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url});
+  }catch{
+    const r=new FileReader();
+    try{await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;r.onload=()=>im.src=r.result;r.readAsDataURL(f)})}
+    catch{st.textContent='ما قدرناش نفتح الملف. جرّب صورة JPG أو PNG.';return}
+  }
+  const k=Math.min(1,Math.sqrt(MAX/(im.naturalWidth*im.naturalHeight)));
+  before.width=Math.round(im.naturalWidth*k);before.height=Math.round(im.naturalHeight*k);
+  const c=before.getContext('2d');c.fillStyle='#fff';c.fillRect(0,0,before.width,before.height);
+  c.drawImage(im,0,0,before.width,before.height);
+  URL.revokeObjectURL(url);
+  fname=f.name.replace(/\.[^.]+$/,'');ready=true;gen++;$('work').hidden=false;
+  $('cmp').style.maxWidth=`min(100%, ${70*before.width/before.height}vh)`;
+  run();
+};
+
+function denoise(s,w,h,a){
+  const o=new Uint8ClampedArray(s),R=w*h<3e6?2:1,sg=4+a*.35,lut=new Float32Array(256);
+  for(let d=0;d<256;d++)lut[d]=Math.exp(-d*d/(2*sg*sg));
+  for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+    const i=4*(y*w+x),l=(s[i]+2*s[i+1]+s[i+2])>>2;let r=0,g=0,b=0,t=0;
+    for(let v=Math.max(0,y-R);v<=Math.min(h-1,y+R);v++)for(let u=Math.max(0,x-R);u<=Math.min(w-1,x+R);u++){
+      const j=4*(v*w+u),m=lut[Math.abs(((s[j]+2*s[j+1]+s[j+2])>>2)-l)]/(1+(u-x)*(u-x)+(v-y)*(v-y));
+      r+=s[j]*m;g+=s[j+1]*m;b+=s[j+2]*m;t+=m;
+    }
+    o[i]=r/t;o[i+1]=g/t;o[i+2]=b/t;
+  }
+  return o;
+}
+// Lanczos3, one direction per pass
+function pass(s,w,h,n,hor){
+  const len=hor?w:h,ow=hor?n:w,oh=hor?h:n,o=new Uint8ClampedArray(ow*oh*4),lines=hor?h:w;
+  for(let i=0;i<n;i++){
+    const c=(i+.5)*len/n-.5,a=Math.floor(c)-2,id=[],wt=[];let sum=0;
+    for(let k=a;k<a+6;k++){
+      const x=c-k,p=Math.PI*x,v=Math.abs(x)<1e-6?1:Math.abs(x)<3?3*Math.sin(p)*Math.sin(p/3)/(p*p):0;
+      id.push(Math.max(0,Math.min(len-1,k)));wt.push(v);sum+=v;
+    }
+    for(let j=0;j<lines;j++){
+      let r=0,g=0,b=0;
+      for(let k=0;k<6;k++){const q=4*(hor?j*w+id[k]:id[k]*w+j),v=wt[k]/sum;r+=s[q]*v;g+=s[q+1]*v;b+=s[q+2]*v}
+      const q=4*(hor?j*ow+i:i*ow+j);o[q]=r;o[q+1]=g;o[q+2]=b;o[q+3]=255;
+    }
+  }
+  return o;
+}
+const lum=(p,i)=>.299*p[i]+.587*p[i+1]+.114*p[i+2];
+function levels(p){
+  const hs=new Uint32Array(256),n=p.length/4;
+  for(let i=0;i<p.length;i+=4)hs[lum(p,i)|0]++;
+  let lo=0,hi=255,s=0;while(s+hs[lo]<n*.005)s+=hs[lo++];
+  s=0;while(s+hs[hi]<n*.005)s+=hs[hi--];
+  lo=Math.min(lo,50);hi=Math.max(hi,200);const m=255/(hi-lo);
+  for(let i=0;i<p.length;i+=4)for(let c=0;c<3;c++)p[i+c]=(p[i+c]-lo)*m;
+}
+function unsharp(p,w,h,r,amt){
+  const n=w*h,L=new Float32Array(n),T=new Float32Array(n),B=new Float32Array(n),d=2*r+1;
+  for(let i=0;i<n;i++)L[i]=lum(p,i*4);
+  const box=(src,dst,count,len,step,line)=>{
+    for(let y=0;y<count;y++){
+      const o=y*line,at=x=>src[o+(x<0?0:x>=len?len-1:x)*step];let s=0;
+      for(let x=-r;x<=r;x++)s+=at(x);
+      for(let x=0;x<len;x++){dst[o+x*step]=s/d;s+=at(x+r+1)-at(x-r)}
+    }
+  };
+  box(L,T,h,w,1,w);box(T,B,w,h,w,1);
+  for(let i=0;i<n;i++){
+    let e=L[i]-B[i];if(e<2&&e>-2)e*=.3;e*=amt;
+    p[i*4]+=e;p[i*4+1]+=e;p[i*4+2]+=e;
+  }
+}
+function vivid(p,a){
+  for(let i=0;i<p.length;i+=4){
+    const r=p[i],g=p[i+1],b=p[i+2],l=lum(p,i),f=1+a*(1-(Math.max(r,g,b)-Math.min(r,g,b))/255);
+    p[i]=l+(r-l)*f;p[i+1]=l+(g-l)*f;p[i+2]=l+(b-l)*f;
+  }
+}
+const ORT='https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/';
+const MODEL='https://huggingface.co/vlad-grig/realesr-general-x4v3-onnx/resolve/main/onnx/';
+let sess=null,gpu=true,cache=null,gen=0;
+const script=src=>new Promise((ok,no)=>{const e=document.createElement('script');e.src=src;e.onload=ok;e.onerror=()=>{e.remove();no(new Error('library load failed'))};document.head.appendChild(e)});
+async function tiles(px,w,h,W,H){
+  if(!window.ort)await script(ORT+'ort.webgpu.min.js');
+  ort.env.wasm.wasmPaths=ORT;ort.env.wasm.numThreads=1;
+  if(!sess){
+    const ad=gpu&&navigator.gpu?await navigator.gpu.requestAdapter():null;
+    sess=await ort.InferenceSession.create(MODEL+(ad&&ad.features.has('shader-f16')?'model_fp16.onnx':'model.onnx'),{executionProviders:[ad?'webgpu':'wasm']});
+  }
+  const T=128,P=8,S=T-2*P,O=4*T,n=4*S,k=W/w;
+  const out=document.createElement('canvas');out.width=W;out.height=H;const o=out.getContext('2d');
+  const tc=document.createElement('canvas');tc.width=tc.height=n;const t=tc.getContext('2d'),img=t.createImageData(n,n);
+  const inp=new Float32Array(3*T*T),total=Math.ceil(w/S)*Math.ceil(h/S);let done=0;
+  for(let y0=0;y0<h;y0+=S)for(let x0=0;x0<w;x0+=S){
+    for(let y=0;y<T;y++){
+      const sy=Math.min(h-1,Math.max(0,y0+y-P));
+      for(let x=0;x<T;x++){
+        const i=4*(sy*w+Math.min(w-1,Math.max(0,x0+x-P))),j=y*T+x;
+        inp[j]=px[i]/255;inp[j+T*T]=px[i+1]/255;inp[j+2*T*T]=px[i+2]/255;
+      }
+    }
+    const res=await sess.run({[sess.inputNames[0]]:new ort.Tensor('float32',inp,[1,3,T,T])});
+    const d=res[sess.outputNames[0]].data;
+    for(let y=0;y<n;y++)for(let x=0;x<n;x++){
+      const j=(y+4*P)*O+x+4*P,q=4*(y*n+x);
+      img.data[q]=d[j]*255;img.data[q+1]=d[j+O*O]*255;img.data[q+2]=d[j+2*O*O]*255;img.data[q+3]=255;
+    }
+    t.putImageData(img,0,0);
+    const cw=Math.min(S,w-x0),ch=Math.min(S,h-y0),dx=Math.round(x0*k),dy=Math.round(y0*k);
+    o.drawImage(tc,0,0,cw*4,ch*4,dx,dy,Math.round((x0+cw)*k)-dx,Math.round((y0+ch)*k)-dy);
+    st.textContent=`الذكاء الاصطناعي يخدم… ${Math.round(++done/total*100)}%`;
+    await new Promise(r=>setTimeout(r));
+  }
+  return o.getImageData(0,0,W,H).data;
+}
+async function aiUp(px,w,h,W,H){
+  try{return await tiles(px,w,h,W,H)}
+  catch(e){if(!gpu)throw e;console.error(e);gpu=false;sess=null;return tiles(px,w,h,W,H)}
+}
+async function enhance(){
+  const say=async t=>{st.textContent=t;await tick()};
+  const w=before.width,h=before.height;
+  let px=before.getContext('2d').getImageData(0,0,w,h).data;
+  const k=Math.max(1,Math.min(+$('scale').value,Math.sqrt(MAX/(w*h)))),W=Math.floor(w*k),H=Math.floor(h*k);
+  const noise=+$('noise').value,sharp=+$('sharp').value,clar=+$('clar').value,color=+$('color').value;
+  let used=false,note='';
+  if($('ai').checked){
+    try{
+      const key=gen+':'+W;if(!cache||cache.key!==key){await say('نحمّل في النموذج…');cache={key,data:await aiUp(px,w,h,W,H)}}
+      px=cache.data.slice();used=true;note=' بالذكاء الاصطناعي';
+    }catch(e){console.error(e);note=' (النموذج ما خدمش: '+String(e.message||e).slice(0,80)+')'}
+  }
+  if(!used){
+    if(noise){await say('نقلّل في التشويش…');px=denoise(px,w,h,noise)}
+    if(W>w){await say('نكبّر في الدقة…');px=pass(pass(px,w,h,W,true),W,h,H,false)}
+  }
+  await say('نحسّن في التفاصيل والألوان…');
+  if($('light').checked)levels(px);
+  if(clar)unsharp(px,W,H,Math.max(4,Math.round(Math.min(W,H)/40)),clar/160);
+  if(sharp)unsharp(px,W,H,Math.max(1,Math.round(k/2)),sharp/(used?140:55));
+  if(color)vivid(px,color/120);
+  after.width=W;after.height=H;
+  after.getContext('2d').putImageData(new ImageData(px,W,H),0,0);
+  st.textContent=`تمت ✓ من ${w}×${h} إلى ${W}×${H}`+(k<+$('scale').value?' (أقصى حجم يتحمله المتصفح)':'')+note;
+}
+async function run(){
+  if(!ready)return;
+  if(busy){again=true;return}
+  busy=true;$('dlb').disabled=true;$('save').hidden=true;
+  try{do{again=false;await enhance()}while(again)}
+  catch{st.textContent='الصورة كبيرة على ذاكرة الجهاز. اختار «نفس الحجم» أو صورة أصغر.'}
+  busy=false;$('dlb').disabled=false;
+}
+['scale','noise','sharp','clar','color','light','ai'].forEach(id=>$(id).onchange=run);
+$('reset').onclick=()=>{
+  Object.entries({scale:2,noise:25,sharp:50,clar:30,color:25}).forEach(([i,v])=>$(i).value=v);
+  $('light').checked=true;run();
+};
+$('dlb').onclick=async()=>{
+  if(dl){
+    after.toBlob(async b=>{
+      try{await dl.save({filename:fname+'-wudooh.jpg',data:b});st.textContent='تم الحفظ ✓'}
+      catch{st.textContent='ما تمش الحفظ. جرّب مرة ثانية.'}
+    },'image/jpeg',.95);
+  }else{
+    $('save').src=after.toDataURL('image/jpeg',.95);$('save').hidden=false;
+    st.textContent='اضغط مطوّلاً على الصورة اللي تحت واحفظها.';
+  }
+};
+</script>
+</body>
+</html>
